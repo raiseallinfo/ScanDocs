@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mein Scanner</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; background: #f4f4f6; color: #222; text-align: center; }
+  h1 { font-size: 1.6em; margin: 10px 0 4px; }
+  p.info { color: #666; margin: 0 0 20px; }
+  .knopf { display: inline-block; background: #2563eb; color: white; padding: 16px 28px; border-radius: 14px; font-size: 1.1em; font-weight: 600; cursor: pointer; border: none; }
+  .knopf.aus { background: #9ca3af; pointer-events: none; }
+  .knopf.zweit { background: #16a34a; margin-top: 12px; }
+  input[type=file] { display: none; }
+  #status { margin: 16px 0; min-height: 1.4em; }
+  canvas { max-width: 100%; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.15); background: white; }
+  #ergebnis { display: none; }
+</style>
+</head>
+<body>
+  <h1>📄 Mein Scanner</h1>
+  <p class="info">Foto von einem Blatt machen, der Rest passiert automatisch.</p>
+
+  <label id="fotoKnopf" class="knopf aus">
+    Scanner lädt …
+    <input id="foto" type="file" accept="image/*" capture="environment">
+  </label>
+
+  <div id="status"></div>
+
+  <div id="ergebnis">
+    <canvas id="ausgabe"></canvas><br>
+    <a id="speichern" class="knopf zweit" download="scan.png">Scan speichern</a>
+    <p class="info">Auf dem iPhone: lange aufs Bild drücken → „Zu Fotos hinzufügen“.</p>
+  </div>
+
+  <canvas id="eingabe" style="display:none"></canvas>
+
+<script>
+// ---------- Hilfsfunktionen ----------
+const status = (text) => document.getElementById("status").textContent = text;
+
+// OpenCV.js ist geladen -> Knopf freischalten
+function bereit() {
+  const knopf = document.getElementById("fotoKnopf");
+  knopf.classList.remove("aus");
+  knopf.firstChild.textContent = "📷 Foto aufnehmen ";
+  status("");
+}
+
+// Wird aufgerufen, sobald die OpenCV-Datei heruntergeladen ist
+function opencvGeladen() {
+  if (cv instanceof Promise) { cv.then((fertig) => { cv = fertig; bereit(); }); }
+  else if (cv.Mat) { bereit(); }
+  else { cv.onRuntimeInitialized = bereit; }
+}
+
+// Ecken sortieren: oben-links, oben-rechts, unten-rechts, unten-links
+function eckenSortieren(p) {
+  const summe = p.map(([x, y]) => x + y);
+  const diff = p.map(([x, y]) => y - x);
+  return [
+    p[summe.indexOf(Math.min(...summe))],
+    p[diff.indexOf(Math.min(...diff))],
+    p[summe.indexOf(Math.max(...summe))],
+    p[diff.indexOf(Math.max(...diff))],
+  ];
+}
+
+// ---------- Der eigentliche Scanner (wie scan.py) ----------
+function scannen(bildCanvas) {
+  const bild = cv.imread(bildCanvas);
+  const faktor = 500 / bild.rows;
+  const klein = new cv.Mat(), grau = new cv.Mat(), kanten = new cv.Mat();
+
+  // Schritt 1: verkleinern, grau, weichzeichnen, Kanten finden
+  cv.resize(bild, klein, new cv.Size(0, 0), faktor, faktor);
+  cv.cvtColor(klein, grau, cv.COLOR_RGBA2GRAY);
+  cv.GaussianBlur(grau, grau, new cv.Size(5, 5), 0);
+  cv.Canny(grau, kanten, 75, 200);
+  cv.dilate(kanten, kanten, new cv.Mat());
+
+  // Schritt 2: groesstes Viereck suchen
+  const konturen = new cv.MatVector(), hierarchie = new cv.Mat();
+  cv.findContours(kanten, konturen, hierarchie, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+  const liste = [];
+  for (let i = 0; i < konturen.size(); i++) liste.push(konturen.get(i));
+  liste.sort((a, b) => cv.contourArea(b) - cv.contourArea(a));
+
+  let ecken = null;
+  for (const k of liste.slice(0, 5)) {
+    const vereinfacht = new cv.Mat();
+    cv.approxPolyDP(k, vereinfacht, 0.02 * cv.arcLength(k, true), true);
+    if (vereinfacht.rows === 4) {
+      ecken = [];
+      for (let i = 0; i < 4; i++) ecken.push([vereinfacht.data32S[i * 2] / faktor, vereinfacht.data32S[i * 2 + 1] / faktor]);
+      vereinfacht.delete();
+      break;
+    }
+    vereinfacht.delete();
+  }
+  liste.forEach((k) => k.delete());
+  [klein, grau, kanten, konturen, hierarchie].forEach((m) => m.delete());
+
+  if (!ecken) { bild.delete(); return false; }
+
+  // Schritt 3: gerade ziehen
+  const [ol, or, ur, ul] = eckenSortieren(ecken);
+  const abstand = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const breite = Math.round(Math.max(abstand(ur, ul), abstand(or, ol)));
+  const hoehe = Math.round(Math.max(abstand(or, ur), abstand(ol, ul)));
+  const von = cv.matFromArray(4, 1, cv.CV_32FC2, [...ol, ...or, ...ur, ...ul]);
+  const nach = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, breite - 1, 0, breite - 1, hoehe - 1, 0, hoehe - 1]);
+  const matrix = cv.getPerspectiveTransform(von, nach);
+  const gerade = new cv.Mat();
+  cv.warpPerspective(bild, gerade, matrix, new cv.Size(breite, hoehe));
+
+  // Schritt 4: Schwarz-Weiss wie ein echter Scanner
+  const scan = new cv.Mat();
+  cv.cvtColor(gerade, scan, cv.COLOR_RGBA2GRAY);
+  cv.adaptiveThreshold(scan, scan, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 21, 10);
+  cv.imshow("ausgabe", scan);
+
+  [bild, von, nach, matrix, gerade, scan].forEach((m) => m.delete());
+  return true;
+}
+
+// ---------- Foto wurde aufgenommen ----------
+document.getElementById("foto").addEventListener("change", (e) => {
+  const datei = e.target.files[0];
+  if (!datei) return;
+  status("Scanne …");
+  const img = new Image();
+  img.onload = () => {
+    // Handyfotos sind riesig -> auf max. 1600 px verkleinern, das reicht und ist schnell
+    const max = 1600, f = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.getElementById("eingabe");
+    c.width = Math.round(img.width * f);
+    c.height = Math.round(img.height * f);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+
+    if (scannen(c)) {
+      document.getElementById("ergebnis").style.display = "block";
+      document.getElementById("speichern").href = document.getElementById("ausgabe").toDataURL("image/png");
+      status("✅ Fertig!");
+    } else {
+      document.getElementById("ergebnis").style.display = "none";
+      status("Kein Blatt gefunden. Tipp: ganzes Blatt aufs Foto, dunkler Hintergrund.");
+    }
+    URL.revokeObjectURL(img.src);
+    e.target.value = "";
+  };
+  img.src = URL.createObjectURL(datei);
+});
+</script>
+<!-- OpenCV fuer den Browser (ca. 13 MB, wird nach dem ersten Mal zwischengespeichert) -->
+<script async src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js" onload="opencvGeladen()"></script>
+</body>
+</html>
