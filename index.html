@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
   ScanDocs – Dokument-Scanner im Browser · by C.P.
-  Version 2.5 · erstellt am 10.12.2026 um 10:19 Uhr (Berlin)
-  Neu in 2.5: Offline-Modus (sw.js), App-Modus ohne Safari-Leiste (manifest.json),
+  Version 2.6 · erstellt am 10.12.2026 um 11:59 Uhr (Berlin)
+  Neu in 2.6: PDF-Seite hat genau die Groesse des Scans (kein weisser Rand mehr), "Fertig" gross
+  2.5: Offline-Modus (sw.js), App-Modus ohne Safari-Leiste (manifest.json),
               Knopf "Senden an …", kuerzerer Hinweistext
   2.4: Dateiname waehlen, Seiten verschieben/drehen/loeschen,
               Texterkennung (durchsuchbares PDF), Fusszeile "by C.P."
@@ -56,21 +57,21 @@
 <body>
 <main>
   <h1>📄 ScanDocs</h1>
-  <p class="info">Foto machen · Ecken prüfen · fertig.</p>
- 
+  <p class="info">Foto machen · Ecken prüfen · Fertig.</p>
+
   <div class="modus" id="modus">
     <button data-modus="grau" class="an">Graustufen</button>
     <button data-modus="farbe">Farbe</button>
     <button data-modus="original">Original</button>
   </div><br>
- 
+
   <label id="fotoKnopf" class="knopf aus">
     Scanner lädt …
     <input id="foto" type="file" accept="image/*" capture="environment">
   </label>
- 
+
   <div id="status"></div>
- 
+
   <!-- Ecken-Editor: erscheint nach jedem Foto -->
   <div id="editor">
     <p class="info">Zieh die blauen Punkte auf die Ecken des Blatts.</p>
@@ -78,9 +79,9 @@
     <button id="okKnopf" class="knopf gruen">✓ Übernehmen</button>
     <button id="abbrKnopf" class="knopf grau">Abbrechen</button>
   </div>
- 
+
   <div id="seiten"></div>
- 
+
   <div id="aktionen">
     <input id="dateiname" type="text" placeholder="Dateiname (leer = automatisch)" autocomplete="off"><br>
     <label class="ocr"><input id="ocrHaken" type="checkbox"> 🔍 Text erkennen (PDF durchsuchbar, dauert etwas)</label>
@@ -89,8 +90,8 @@
     <button id="neuKnopf" class="knopf grau">🗑 Neu beginnen</button>
   </div>
 </main>
-<footer>ScanDocs v2.5 · by C.P.</footer>
- 
+<footer>ScanDocs v2.6 · by C.P.</footer>
+
 <script>
 // ================= Einstellungen =================
 const MAX_PIXEL = 4032;   // Fotos werden auf hoechstens so viele Pixel verkleinert (4032 = volle 12 MP vom iPhone)
@@ -99,24 +100,24 @@ let modus = "grau";       // grau | farbe | original
 const seiten = [];        // jede Seite: { bild: Canvas (geradegezogen, Farbe), ocr: {} (Zwischenspeicher der Texterkennung) }
 let foto = null;          // aktuelles Foto (Canvas) im Ecken-Editor
 let ecken = null;         // 4 Ecken [x, y] in Foto-Pixeln
- 
+
 // ================= Hilfsfunktionen =================
 const $ = (id) => document.getElementById(id);
 const status = (text) => $("status").textContent = text;
- 
+
 function bereit() {
   $("fotoKnopf").classList.remove("aus");
   $("fotoKnopf").firstChild.textContent = "📷 Seite scannen ";
   status("");
 }
- 
+
 // OpenCV ist heruntergeladen -> warten bis es startklar ist
 function opencvGeladen() {
   if (cv instanceof Promise) { cv.then((fertig) => { cv = fertig; bereit(); }); }
   else if (cv.Mat) { bereit(); }
   else { cv.onRuntimeInitialized = bereit; }
 }
- 
+
 // Ecken sortieren: oben-links, oben-rechts, unten-rechts, unten-links
 function eckenSortieren(p) {
   const summe = p.map(([x, y]) => x + y);
@@ -128,7 +129,7 @@ function eckenSortieren(p) {
     p[diff.indexOf(Math.max(...diff))],
   ];
 }
- 
+
 // ================= Schritt 1+2: Blatt im Foto finden =================
 // Auf dunklem Tisch reicht die Helligkeit. Auf hellem Holz hilft die "Saettigung":
 // Papier ist farblos (grau/weiss), Holz ist leicht farbig. Darum suchen wir in
@@ -139,7 +140,7 @@ function viereckSuchen(kanal, min, max, mindestFlaeche) {
   cv.Canny(kanten, kanten, min, max);
   // Luecken in den Kanten schliessen
   cv.morphologyEx(kanten, kanten, cv.MORPH_CLOSE, cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5)));
- 
+
   const konturen = new cv.MatVector(), hierarchie = new cv.Mat();
   cv.findContours(kanten, konturen, hierarchie, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
   let bestes = null, besteFlaeche = 0;
@@ -167,7 +168,7 @@ function viereckSuchen(kanal, min, max, mindestFlaeche) {
   [kanten, konturen, hierarchie].forEach((m) => m.delete());
   return bestes ? { ecken: bestes, flaeche: besteFlaeche } : null;
 }
- 
+
 function blattFinden(bild) {
   const faktor = 500 / bild.rows;
   const klein = new cv.Mat(), rgb = new cv.Mat(), grau = new cv.Mat(), hsv = new cv.Mat();
@@ -178,7 +179,7 @@ function blattFinden(bild) {
   const kanaele = new cv.MatVector();
   cv.split(hsv, kanaele);
   const saettigung = kanaele.get(1);
- 
+
   const mindestFlaeche = 0.15 * klein.rows * klein.cols;  // winzige Vierecke (z. B. Logos) ignorieren
   let bestes = null;
   for (const kanal of [grau, saettigung]) {
@@ -190,7 +191,7 @@ function blattFinden(bild) {
   [klein, rgb, grau, hsv, kanaele, saettigung].forEach((m) => m.delete());
   return bestes ? eckenSortieren(bestes.ecken.map(([x, y]) => [x / faktor, y / faktor])) : null;
 }
- 
+
 // ================= Ecken-Editor =================
 function editorZeichnen() {
   const c = $("editCanvas");
@@ -219,7 +220,7 @@ function editorZeichnen() {
   });
   if (gezogen >= 0) lupeZeichnen(g, s, breite);
 }
- 
+
 // Lupe: vergroesserter Ausschnitt um die gezogene Ecke, damit der Finger nichts verdeckt
 function lupeZeichnen(g, s, breite) {
   const R = 60, ZOOM = 3;
@@ -240,7 +241,7 @@ function lupeZeichnen(g, s, breite) {
   g.lineWidth = 4; g.strokeStyle = "white"; g.stroke();
   g.lineWidth = 2; g.strokeStyle = "#2563eb"; g.stroke();
 }
- 
+
 let gezogen = -1;   // welche Ecke gerade gezogen wird
 function zeigerPosition(e) {
   const r = $("editCanvas").getBoundingClientRect();
@@ -264,7 +265,7 @@ $("editCanvas").addEventListener("pointermove", (e) => {
 });
 $("editCanvas").addEventListener("pointerup", () => { gezogen = -1; editorZeichnen(); });
 $("editCanvas").addEventListener("pointercancel", () => { gezogen = -1; editorZeichnen(); });
- 
+
 function editorOeffnen(c, gefunden) {
   foto = c;
   // Nichts gefunden -> Rahmen mit etwas Abstand zum Rand als Startpunkt
@@ -277,13 +278,13 @@ function editorOeffnen(c, gefunden) {
   $("editor").scrollIntoView({ behavior: "smooth" });
   status(gefunden ? "Blatt erkannt. Passt der Rahmen?" : "⚠️ Blatt nicht sicher erkannt. Bitte Ecken ziehen.");
 }
- 
+
 function editorSchliessen() {
   $("editor").style.display = "none";
   $("fotoKnopf").style.display = "";
   foto = null;
 }
- 
+
 // ================= Schritt 3: gerade ziehen =================
 function geradeZiehen(bild, e) {
   const [ol, or, ur, ul] = eckenSortieren(e);
@@ -298,7 +299,7 @@ function geradeZiehen(bild, e) {
   [von, nach, matrix].forEach((m) => m.delete());
   return gerade;
 }
- 
+
 $("okKnopf").addEventListener("click", () => {
   const bild = cv.imread(foto);
   const gerade = geradeZiehen(bild, ecken);
@@ -311,7 +312,7 @@ $("okKnopf").addEventListener("click", () => {
   status("✅ Seite " + seiten.length + " fertig");
 });
 $("abbrKnopf").addEventListener("click", () => { editorSchliessen(); status(""); });
- 
+
 function hintergrund(grau) {
   const klein = new cv.Mat(), hg = new cv.Mat();
   cv.resize(grau, klein, new cv.Size(0, 0), 0.25, 0.25);                 // klein rechnen = schnell
@@ -321,7 +322,7 @@ function hintergrund(grau) {
   klein.delete();
   return hg;
 }
- 
+
 // ---------- Farbmodus: Lichtmodell fuer das ganze Blatt ----------
 // Fuer Farbe reicht der "lokale" Hintergrund nicht: Grosse farbige Flaechen wuerden
 // faelschlich als Papier gelten und ausbleichen. Darum suchen wir nur echte Papier-Pixel
@@ -347,7 +348,7 @@ function loesen(A, b) {                       // lineares Gleichungssystem (Gaus
   }
   return x;
 }
- 
+
 function lichtModell(rgb) {
   const B = 120, H = Math.max(2, Math.round(rgb.rows * B / rgb.cols));
   const klein = new cv.Mat();
@@ -398,7 +399,7 @@ function lichtModell(rgb) {
   hgKlein.delete();
   return { hg, papierFarbe };
 }
- 
+
 function farbeVerbessern(rgb) {
   const { hg, papierFarbe } = lichtModell(rgb);
   const f32 = new cv.Mat();
@@ -419,7 +420,7 @@ function farbeVerbessern(rgb) {
   [hg, f32, kanaele, neu, zusammen].forEach((m) => m.delete());
   return ergebnis;
 }
- 
+
 // Leicht nachschaerfen ("Unscharf maskieren"): Bild + (Bild - unscharfes Bild)
 function schaerfen(m) {
   const unscharf = new cv.Mat();
@@ -427,7 +428,7 @@ function schaerfen(m) {
   cv.addWeighted(m, 1.5, unscharf, -0.5, 0, m);
   unscharf.delete();
 }
- 
+
 function anzeigen(seitenCanvas, ziel) {
   const farbig = cv.imread(seitenCanvas);
   const rgb = new cv.Mat();
@@ -453,8 +454,8 @@ function anzeigen(seitenCanvas, ziel) {
   cv.imshow(ziel, aus);
   [rgb, aus].forEach((m) => m.delete());
 }
- 
- 
+
+
 // ================= Seiten-Werkzeuge: verschieben, drehen, loeschen =================
 function drehen(canvas) {               // 90 Grad im Uhrzeigersinn
   const neu = document.createElement("canvas");
@@ -466,7 +467,7 @@ function drehen(canvas) {               // 90 Grad im Uhrzeigersinn
   g.drawImage(canvas, 0, 0);
   return neu;
 }
- 
+
 function werkzeug(i, aktion) {
   if (aktion === "links" && i > 0) [seiten[i - 1], seiten[i]] = [seiten[i], seiten[i - 1]];
   if (aktion === "rechts" && i < seiten.length - 1) [seiten[i + 1], seiten[i]] = [seiten[i], seiten[i + 1]];
@@ -474,7 +475,7 @@ function werkzeug(i, aktion) {
   if (aktion === "loeschen" && confirm("Seite " + (i + 1) + " löschen?")) seiten.splice(i, 1);
   allesZeichnen();
 }
- 
+
 // ================= Seitenliste neu zeichnen =================
 function allesZeichnen() {
   const box = $("seiten");
@@ -504,7 +505,7 @@ function allesZeichnen() {
   $("aktionen").style.display = seiten.length ? "block" : "none";
   $("fotoKnopf").firstChild.textContent = seiten.length ? "📷 Weitere Seite " : "📷 Seite scannen ";
 }
- 
+
 // ================= Foto aufgenommen =================
 $("foto").addEventListener("change", (e) => {
   const datei = e.target.files[0];
@@ -528,7 +529,7 @@ $("foto").addEventListener("change", (e) => {
   };
   img.src = URL.createObjectURL(datei);
 });
- 
+
 // ================= Modus wechseln =================
 $("modus").addEventListener("click", (e) => {
   if (!e.target.dataset.modus) return;
@@ -536,7 +537,7 @@ $("modus").addEventListener("click", (e) => {
   document.querySelectorAll("#modus button").forEach((b) => b.classList.toggle("an", b === e.target));
   allesZeichnen();
 });
- 
+
 // ================= Texterkennung (OCR) =================
 // Tesseract.js liest den Text aus dem Bild: jedes Wort mit seiner Position.
 // Wir legen die Woerter dann UNSICHTBAR genau ueber das Bild im PDF.
@@ -548,13 +549,13 @@ const TESS_WORKER = "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/worker
 const TESS_KERN = "https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0/tesseract-core-simd-lstm.wasm.js";
 let ocrWorker = null;
 let ocrSeite = 0, ocrSeitenGesamt = 0;
- 
+
 async function alsBlob(url) {
   const antwort = await fetch(url);
   if (!antwort.ok) throw new Error("Konnte " + url.split("/").pop() + " nicht laden");
   return URL.createObjectURL(new Blob([await antwort.text()], { type: "text/javascript" }));
 }
- 
+
 async function ocrStarten() {
   if (!ocrWorker) {
     status("🔍 Lade Texterkennung … (nur beim ersten Mal)");
@@ -570,7 +571,7 @@ async function ocrStarten() {
   }
   return ocrWorker;
 }
- 
+
 async function woerterErkennen(canvas) {
   const f = Math.min(1, OCR_PIXEL / Math.max(canvas.width, canvas.height));
   const klein = document.createElement("canvas");
@@ -588,23 +589,27 @@ async function woerterErkennen(canvas) {
             woerter.push({ text: wort.text, x0: wort.bbox.x0 / f, y0: wort.bbox.y0 / f, x1: wort.bbox.x1 / f, y1: wort.bbox.y1 / f });
   return woerter;
 }
- 
+
 // ================= PDF bauen =================
 async function pdfErstellen() {
   const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF({ unit: "mm", format: "a4" });
-  const A4_B = 210, A4_H = 297, RAND = 5;
+  // Jede PDF-Seite bekommt genau das Seitenverhaeltnis des Scans: 21 cm breit,
+  // Hoehe passend. So gibt es keinen weissen Rand, egal ob A4, A5 oder Kalenderseite.
+  const BREITE = 210;
   const mitText = $("ocrHaken").checked;
   const leinwaende = [...document.querySelectorAll("#seiten canvas")];
   ocrSeitenGesamt = leinwaende.length;
+  let pdf = null;
   for (let i = 0; i < leinwaende.length; i++) {
     const c = leinwaende[i];
-    if (i > 0) pdf.addPage();
-    // Seite so gross wie moeglich auf A4, Seitenverhaeltnis bleibt erhalten
-    const f = Math.min((A4_B - 2 * RAND) / c.width, (A4_H - 2 * RAND) / c.height);
-    const b = c.width * f, h = c.height * f, x = (A4_B - b) / 2, y = RAND;
-    pdf.addImage(c.toDataURL("image/jpeg", 0.85), "JPEG", x, y, b, h);
- 
+    const f = BREITE / c.width;                  // mm pro Pixel
+    const hoehe = c.height * f;
+    const lage = BREITE > hoehe ? "l" : "p";      // quer oder hochkant
+    if (!pdf) pdf = new jsPDF({ unit: "mm", format: [BREITE, hoehe], orientation: lage });
+    else pdf.addPage([BREITE, hoehe], lage);
+    pdf.addImage(c.toDataURL("image/jpeg", 0.85), "JPEG", 0, 0, BREITE, hoehe);
+    const x = 0, y = 0;
+
     if (mitText) {
       ocrSeite = i + 1;
       const zwischen = seiten[i].ocr;                       // schon erkannt? Dann nicht nochmal
@@ -631,11 +636,11 @@ async function pdfErstellen() {
   }
   return new File([pdf.output("blob")], name + ".pdf", { type: "application/pdf" });
 }
- 
+
 // Haken fuer Texterkennung merken
 $("ocrHaken").checked = localStorage.getItem("ocr") !== "aus";
 $("ocrHaken").addEventListener("change", () => localStorage.setItem("ocr", $("ocrHaken").checked ? "an" : "aus"));
- 
+
 async function mitPdf(aktion) {
   ["mailKnopf", "pdfKnopf"].forEach((id) => $(id).classList.add("aus"));
   try {
@@ -648,7 +653,7 @@ async function mitPdf(aktion) {
     ["mailKnopf", "pdfKnopf"].forEach((id) => $(id).classList.remove("aus"));
   }
 }
- 
+
 // ================= Senden an … (Teilen) =================
 // Oeffnet das Teilen-Menue des Handys: Mail, WhatsApp, AirDrop, "In Dateien sichern" …
 $("mailKnopf").addEventListener("click", () => mitPdf(async (datei) => {
@@ -659,7 +664,7 @@ $("mailKnopf").addEventListener("click", () => mitPdf(async (datei) => {
     status("Dieser Browser kann nicht teilen. Bitte „PDF herunterladen“ nutzen.");
   }
 }));
- 
+
 // ================= PDF herunterladen =================
 $("pdfKnopf").addEventListener("click", () => mitPdf(async (datei) => {
   const a = document.createElement("a");
@@ -668,7 +673,7 @@ $("pdfKnopf").addEventListener("click", () => mitPdf(async (datei) => {
   a.click();
   status("📄 " + datei.name + " erstellt");
 }));
- 
+
 $("neuKnopf").addEventListener("click", () => {
   if (!confirm("Alle Seiten verwerfen?")) return;
   seiten.length = 0;
@@ -690,4 +695,3 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 <script async crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js" onload="opencvGeladen()"></script>
 </body>
 </html>
- 

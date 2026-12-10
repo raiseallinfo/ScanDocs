@@ -1,0 +1,11 @@
+{
+  "name": "ScanDocs",
+  "short_name": "ScanDocs",
+  "description": "Dokumente scannen mit dem Handy · by C.P.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f6",
+  "theme_color": "#2563eb",
+  "icons": [{ "src": "icon.png", "sizes": "180x180", "type": "image/png" }]
+}
