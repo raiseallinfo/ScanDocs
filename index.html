@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <!--
-  ScanDocs – Dokument-Scanner im Browser
-  Version 2.2 · erstellt am 09.12.2026 um 21:06 Uhr (Berlin)
-  Neu in 2.2: Ecken von Hand ziehen, bessere Erkennung auf hellem Untergrund,
-              schaerfere Scans, App-Icon (icon.png) fuer den Home-Bildschirm
-  2.1: Knopf "Per Mail senden", Versionsanzeige · 2.0: PDF, mehrere Seiten, Farbmodi
+  ScanDocs – Dokument-Scanner im Browser · by C.P.
+  Version 2.4 · erstellt am 10.12.2026 um 09:58 Uhr (Berlin)
+  Neu in 2.4: Dateiname waehlen, Seiten verschieben/drehen/loeschen,
+              Texterkennung (durchsuchbares PDF), Fusszeile "by C.P."
+  2.3: Modi Graustufen/Farbe/Original, Lupe, 12 MP · 2.2: Ecken ziehen, Icon
+  2.1: Mail-Knopf · 2.0: PDF, mehrere Seiten
 -->
 <html lang="de">
 <head>
@@ -16,7 +17,10 @@
 <link rel="icon" href="icon.png">
 <meta name="apple-mobile-web-app-title" content="ScanDocs">
 <style>
-  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; background: #f4f4f6; color: #222; text-align: center; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; background: #f4f4f6; color: #222; text-align: center;
+         min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
+  main { flex: 1; }
+  footer { color: #999; font-size: .78em; padding-top: 30px; }
   h1 { font-size: 1.6em; margin: 10px 0 4px; }
   p.info { color: #666; margin: 0 0 16px; font-size: .95em; }
   .knopf { display: inline-block; background: #2563eb; color: white; padding: 14px 24px; border-radius: 14px; font-size: 1.05em; font-weight: 600; cursor: pointer; border: none; margin: 6px 4px; }
@@ -28,23 +32,29 @@
   .modus { display: inline-flex; background: #e5e7eb; border-radius: 12px; padding: 4px; margin: 8px 0 4px; }
   .modus button { border: none; background: none; padding: 8px 14px; border-radius: 9px; font-size: .95em; cursor: pointer; color: #333; }
   .modus button.an { background: white; box-shadow: 0 1px 4px rgba(0,0,0,.15); font-weight: 600; }
-  #seiten { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 16px 0; }
-  .seite { position: relative; }
-  .seite canvas { max-width: 100%; max-height: 70vh; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); background: white; }
+  #seiten { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; margin: 16px 0; }
+  .seite { position: relative; max-width: 100%; }
+  .seite canvas { max-width: 100%; max-height: 70vh; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); background: white; display: block; margin: 0 auto; }
   .seite span { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,.6); color: white; font-size: .8em; padding: 2px 8px; border-radius: 8px; }
+  .werkzeuge { margin-top: 6px; }
+  .werkzeuge button { border: none; background: white; border-radius: 10px; padding: 8px 12px; margin: 0 3px; font-size: 1em; box-shadow: 0 1px 4px rgba(0,0,0,.12); cursor: pointer; }
+  .werkzeuge button:disabled { opacity: .35; }
   #aktionen { display: none; }
+  #dateiname { font-size: 1em; padding: 12px 14px; border-radius: 12px; border: 1px solid #ccc; width: min(320px, 85%); text-align: center; margin: 4px 0 8px; }
+  .ocr { display: block; margin: 4px 0 10px; color: #444; font-size: .95em; }
   #editor { display: none; margin: 10px 0 20px; }
   #editCanvas { touch-action: none; max-width: 100%; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
 </style>
 </head>
 <body>
+<main>
   <h1>📄 ScanDocs</h1>
   <p class="info">Ganzes Blatt aufs Foto. Danach kannst du die Ecken zurechtziehen.</p>
 
   <div class="modus" id="modus">
-    <button data-modus="farbe" class="an">Farbe</button>
-    <button data-modus="grau">Graustufen</button>
-    <button data-modus="sw">Schwarz-Weiß</button>
+    <button data-modus="grau" class="an">Graustufen</button>
+    <button data-modus="farbe">Farbe</button>
+    <button data-modus="original">Original</button>
   </div><br>
 
   <label id="fotoKnopf" class="knopf aus">
@@ -65,18 +75,21 @@
   <div id="seiten"></div>
 
   <div id="aktionen">
+    <input id="dateiname" type="text" placeholder="Dateiname (leer = automatisch)" autocomplete="off"><br>
+    <label class="ocr"><input id="ocrHaken" type="checkbox"> 🔍 Text erkennen (PDF durchsuchbar, dauert etwas)</label>
     <button id="mailKnopf" class="knopf gruen">📧 Per Mail senden</button>
     <button id="pdfKnopf" class="knopf">📄 PDF herunterladen</button>
     <button id="neuKnopf" class="knopf grau">🗑 Neu beginnen</button>
   </div>
-
-  <p class="info" style="margin-top:30px;font-size:.8em">Version 2.2 · 09.12.2026, 21:06</p>
+</main>
+<footer>ScanDocs v2.4 · by C.P.</footer>
 
 <script>
 // ================= Einstellungen =================
-const MAX_PIXEL = 3000;   // Fotos werden auf hoechstens so viele Pixel verkleinert (mehr = schaerfer, aber langsamer)
-let modus = "farbe";      // farbe | grau | sw
-const seiten = [];        // hier liegen die geradegezogenen Seiten (als Canvas, noch in Farbe)
+const MAX_PIXEL = 4032;   // Fotos werden auf hoechstens so viele Pixel verkleinert (4032 = volle 12 MP vom iPhone)
+const OCR_PIXEL = 2000;   // fuer die Texterkennung reicht weniger, das ist viel schneller
+let modus = "grau";       // grau | farbe | original
+const seiten = [];        // jede Seite: { bild: Canvas (geradegezogen, Farbe), ocr: {} (Zwischenspeicher der Texterkennung) }
 let foto = null;          // aktuelles Foto (Canvas) im Ecken-Editor
 let ecken = null;         // 4 Ecken [x, y] in Foto-Pixeln
 
@@ -176,10 +189,15 @@ function editorZeichnen() {
   const c = $("editCanvas");
   const breite = Math.min(window.innerWidth - 40, 700);
   const s = breite / foto.width;
-  c.width = breite;
-  c.height = Math.round(foto.height * s);
+  const hoehe = Math.round(foto.height * s);
+  const dpr = window.devicePixelRatio || 1;          // fuer gestochen scharfe Anzeige auf dem iPhone
+  c.style.width = breite + "px";
+  c.style.height = hoehe + "px";
+  c.width = Math.round(breite * dpr);
+  c.height = Math.round(hoehe * dpr);
   const g = c.getContext("2d");
-  g.drawImage(foto, 0, 0, c.width, c.height);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.drawImage(foto, 0, 0, breite, hoehe);
   // Viereck
   g.beginPath();
   ecken.forEach(([x, y], i) => i ? g.lineTo(x * s, y * s) : g.moveTo(x * s, y * s));
@@ -187,11 +205,33 @@ function editorZeichnen() {
   g.fillStyle = "rgba(37,99,235,.15)"; g.fill();
   g.strokeStyle = "#2563eb"; g.lineWidth = 3; g.stroke();
   // Anfasser
-  ecken.forEach(([x, y]) => {
-    g.beginPath(); g.arc(x * s, y * s, 14, 0, 2 * Math.PI);
+  ecken.forEach(([x, y], i) => {
+    g.beginPath(); g.arc(x * s, y * s, i === gezogen ? 6 : 14, 0, 2 * Math.PI);
     g.fillStyle = "rgba(255,255,255,.85)"; g.fill();
     g.lineWidth = 4; g.strokeStyle = "#2563eb"; g.stroke();
   });
+  if (gezogen >= 0) lupeZeichnen(g, s, breite);
+}
+
+// Lupe: vergroesserter Ausschnitt um die gezogene Ecke, damit der Finger nichts verdeckt
+function lupeZeichnen(g, s, breite) {
+  const R = 60, ZOOM = 3;
+  const [px, py] = ecken[gezogen];
+  let lx = Math.min(Math.max(px * s, R + 4), breite - R - 4);
+  let ly = py * s - 110;                       // ueber dem Finger
+  if (ly < R + 4) ly = py * s + 110;           // ganz oben? dann darunter
+  const halb = R / (s * ZOOM);                 // halbe Ausschnittsgroesse in Foto-Pixeln
+  g.save();
+  g.beginPath(); g.arc(lx, ly, R, 0, 2 * Math.PI); g.clip();
+  g.fillStyle = "#000"; g.fillRect(lx - R, ly - R, 2 * R, 2 * R);
+  g.drawImage(foto, px - halb, py - halb, 2 * halb, 2 * halb, lx - R, ly - R, 2 * R, 2 * R);
+  // Fadenkreuz
+  g.strokeStyle = "#2563eb"; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(lx - 12, ly); g.lineTo(lx + 12, ly); g.moveTo(lx, ly - 12); g.lineTo(lx, ly + 12); g.stroke();
+  g.restore();
+  g.beginPath(); g.arc(lx, ly, R, 0, 2 * Math.PI);
+  g.lineWidth = 4; g.strokeStyle = "white"; g.stroke();
+  g.lineWidth = 2; g.strokeStyle = "#2563eb"; g.stroke();
 }
 
 let gezogen = -1;   // welche Ecke gerade gezogen wird
@@ -208,15 +248,15 @@ $("editCanvas").addEventListener("pointerdown", (e) => {
   const fangRadius = 40 / r.width * foto.width;   // 40 Bildschirm-Pixel Fangbereich
   let naechste = -1, abstand = Infinity;
   ecken.forEach(([ex, ey], i) => { const d = Math.hypot(ex - x, ey - y); if (d < abstand) { abstand = d; naechste = i; } });
-  if (abstand < fangRadius) { gezogen = naechste; $("editCanvas").setPointerCapture(e.pointerId); }
+  if (abstand < fangRadius) { gezogen = naechste; $("editCanvas").setPointerCapture(e.pointerId); editorZeichnen(); }
 });
 $("editCanvas").addEventListener("pointermove", (e) => {
   if (gezogen < 0) return;
   ecken[gezogen] = zeigerPosition(e);
   editorZeichnen();
 });
-$("editCanvas").addEventListener("pointerup", () => gezogen = -1);
-$("editCanvas").addEventListener("pointercancel", () => gezogen = -1);
+$("editCanvas").addEventListener("pointerup", () => { gezogen = -1; editorZeichnen(); });
+$("editCanvas").addEventListener("pointercancel", () => { gezogen = -1; editorZeichnen(); });
 
 function editorOeffnen(c, gefunden) {
   foto = c;
@@ -255,28 +295,121 @@ function geradeZiehen(bild, e) {
 $("okKnopf").addEventListener("click", () => {
   const bild = cv.imread(foto);
   const gerade = geradeZiehen(bild, ecken);
-  const seite = document.createElement("canvas");
-  cv.imshow(seite, gerade);
+  const c = document.createElement("canvas");
+  cv.imshow(c, gerade);
   [bild, gerade].forEach((m) => m.delete());
-  seiten.push(seite);
+  seiten.push({ bild: c, ocr: {} });
   editorSchliessen();
   allesZeichnen();
   status("✅ Seite " + seiten.length + " fertig");
 });
 $("abbrKnopf").addEventListener("click", () => { editorSchliessen(); status(""); });
 
-// ================= Schritt 4: "Scan-Look" =================
-// Idee: Wir schaetzen, wie hell das leere Papier an jeder Stelle waere (Hintergrund),
-// und teilen das Bild dadurch. Schatten und Papier werden so gleichmaessig weiss,
-// Schrift bleibt dunkel. Das ist der Hauptunterschied zwischen Foto und Scan.
-function papierWeissMachen(src) {
-  const klein = new cv.Mat(), hg = new cv.Mat(), ergebnis = new cv.Mat();
-  cv.resize(src, klein, new cv.Size(0, 0), 0.25, 0.25);                 // klein rechnen = schnell
+function hintergrund(grau) {
+  const klein = new cv.Mat(), hg = new cv.Mat();
+  cv.resize(grau, klein, new cv.Size(0, 0), 0.25, 0.25);                 // klein rechnen = schnell
   cv.dilate(klein, klein, cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(11, 11)));  // Schrift und Logos "wegwischen"
   cv.medianBlur(klein, klein, 21);
-  cv.resize(klein, hg, new cv.Size(src.cols, src.rows));
-  cv.divide(src, hg, ergebnis, 255);                                     // Bild / Hintergrund
-  [klein, hg].forEach((m) => m.delete());
+  cv.resize(klein, hg, new cv.Size(grau.cols, grau.rows));
+  klein.delete();
+  return hg;
+}
+
+// ---------- Farbmodus: Lichtmodell fuer das ganze Blatt ----------
+// Fuer Farbe reicht der "lokale" Hintergrund nicht: Grosse farbige Flaechen wuerden
+// faelschlich als Papier gelten und ausbleichen. Darum suchen wir nur echte Papier-Pixel
+// (hell und farblos) und legen eine glatte Flaeche durch sie (Polynom 2. Grades).
+// Licht aendert sich auf einem Blatt immer sanft, darum passt das sehr gut.
+function loesen(A, b) {                       // lineares Gleichungssystem (Gauss-Verfahren)
+  const n = b.length;
+  for (let i = 0; i < n; i++) {
+    let max = i;
+    for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[max][i])) max = k;
+    [A[i], A[max]] = [A[max], A[i]]; [b[i], b[max]] = [b[max], b[i]];
+    for (let k = i + 1; k < n; k++) {
+      const f = A[k][i] / A[i][i];
+      for (let j = i; j < n; j++) A[k][j] -= f * A[i][j];
+      b[k] -= f * b[i];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = b[i];
+    for (let j = i + 1; j < n; j++) sum -= A[i][j] * x[j];
+    x[i] = sum / A[i][i];
+  }
+  return x;
+}
+
+function lichtModell(rgb) {
+  const B = 120, H = Math.max(2, Math.round(rgb.rows * B / rgb.cols));
+  const klein = new cv.Mat();
+  cv.resize(rgb, klein, new cv.Size(B, H), 0, 0, cv.INTER_AREA);
+  const d = klein.data, n = B * H;
+  const grau = new Float32Array(n), papier = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 3], g = d[i * 3 + 1], b = d[i * 3 + 2];
+    grau[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+  }
+  const median = Float32Array.from(grau).sort()[n >> 1];
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 3], g = d[i * 3 + 1], b = d[i * 3 + 2];
+    const mx = Math.max(r, g, b), sat = mx ? (mx - Math.min(r, g, b)) / mx : 0;
+    papier[i] = sat < 0.3 && grau[i] > 0.7 * median ? 1 : 0;   // hell und fast farblos
+  }
+  const merkmale = (x, y) => [1, x, y, x * x, x * y, y * y];
+  let koeff = null;
+  for (let runde = 0; runde < 2; runde++) {
+    const A = Array.from({ length: 6 }, () => new Array(6).fill(0)), v = new Array(6).fill(0);
+    for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+      const i = y * B + x;
+      if (!papier[i]) continue;
+      const m = merkmale(x / B, y / H);
+      for (let a = 0; a < 6; a++) { v[a] += m[a] * grau[i]; for (let c = 0; c < 6; c++) A[a][c] += m[a] * m[c]; }
+    }
+    koeff = loesen(A, v);
+    // Runde 2: Pixel deutlich dunkler als das Modell (Schrift, Bilder) aussortieren
+    for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+      const i = y * B + x, m = merkmale(x / B, y / H);
+      const erwartet = m.reduce((s, w, k) => s + w * koeff[k], 0);
+      if (grau[i] < 0.9 * erwartet) papier[i] = 0;
+    }
+  }
+  // Hintergrund-Flaeche (klein) + Weissabgleich aus dem Papier
+  const hgKlein = new cv.Mat(H, B, cv.CV_32F);
+  const summe = [0, 0, 0]; let anzahl = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+    const i = y * B + x, m = merkmale(x / B, y / H);
+    const wert = Math.max(20, m.reduce((s, w, k) => s + w * koeff[k], 0));
+    hgKlein.data32F[i] = wert;
+    if (papier[i]) { for (let c = 0; c < 3; c++) summe[c] += d[i * 3 + c] / wert; anzahl++; }
+  }
+  const papierFarbe = anzahl ? summe.map((s) => s / anzahl) : [1, 1, 1];   // z. B. [1.08, 1.0, 0.85] bei gelbem Licht
+  klein.delete();
+  const hg = new cv.Mat();
+  cv.resize(hgKlein, hg, new cv.Size(rgb.cols, rgb.rows), 0, 0, cv.INTER_LINEAR);
+  hgKlein.delete();
+  return { hg, papierFarbe };
+}
+
+function farbeVerbessern(rgb) {
+  const { hg, papierFarbe } = lichtModell(rgb);
+  const f32 = new cv.Mat();
+  rgb.convertTo(f32, cv.CV_32F);
+  const kanaele = new cv.MatVector();
+  cv.split(f32, kanaele);
+  const neu = new cv.MatVector();
+  for (let c = 0; c < 3; c++) {
+    const k = kanaele.get(c), aus = new cv.Mat();
+    // Kanal / Licht * 248 / Papierfarbe  ->  Papier wird neutral weiss, Farben bleiben im Verhaeltnis
+    cv.divide(k, hg, aus, 248 / papierFarbe[c]);
+    neu.push_back(aus);
+    k.delete(); aus.delete();
+  }
+  const zusammen = new cv.Mat(), ergebnis = new cv.Mat();
+  cv.merge(neu, zusammen);
+  zusammen.convertTo(ergebnis, cv.CV_8U);
+  [hg, f32, kanaele, neu, zusammen].forEach((m) => m.delete());
   return ergebnis;
 }
 
@@ -284,7 +417,7 @@ function papierWeissMachen(src) {
 function schaerfen(m) {
   const unscharf = new cv.Mat();
   cv.GaussianBlur(m, unscharf, new cv.Size(0, 0), 2);
-  cv.addWeighted(m, 1.6, unscharf, -0.6, 0, m);
+  cv.addWeighted(m, 1.5, unscharf, -0.5, 0, m);
   unscharf.delete();
 }
 
@@ -292,24 +425,47 @@ function anzeigen(seitenCanvas, ziel) {
   const farbig = cv.imread(seitenCanvas);
   const rgb = new cv.Mat();
   cv.cvtColor(farbig, rgb, cv.COLOR_RGBA2RGB);
+  farbig.delete();
+  if (modus === "original") {                 // nur gerade gezogen, sonst nichts veraendert
+    cv.imshow(ziel, rgb);
+    rgb.delete();
+    return;
+  }
   let aus;
-  if (modus === "farbe") {
-    aus = papierWeissMachen(rgb);
-    schaerfen(aus);
-  } else {
+  if (modus === "grau") {
     const grau = new cv.Mat();
     cv.cvtColor(rgb, grau, cv.COLOR_RGB2GRAY);
-    aus = papierWeissMachen(grau);
-    grau.delete();
-    if (modus === "sw") {
-      // Otsu sucht automatisch die beste Grenze zwischen Schwarz und Weiss
-      cv.threshold(aus, aus, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
-    } else {
-      schaerfen(aus);
-    }
+    const hg = hintergrund(grau);
+    aus = new cv.Mat();
+    cv.divide(grau, hg, aus, 255);
+    [grau, hg].forEach((m) => m.delete());
+  } else {
+    aus = farbeVerbessern(rgb);
   }
+  schaerfen(aus);
   cv.imshow(ziel, aus);
-  [farbig, rgb, aus].forEach((m) => m.delete());
+  [rgb, aus].forEach((m) => m.delete());
+}
+
+
+// ================= Seiten-Werkzeuge: verschieben, drehen, loeschen =================
+function drehen(canvas) {               // 90 Grad im Uhrzeigersinn
+  const neu = document.createElement("canvas");
+  neu.width = canvas.height;
+  neu.height = canvas.width;
+  const g = neu.getContext("2d");
+  g.translate(neu.width, 0);
+  g.rotate(Math.PI / 2);
+  g.drawImage(canvas, 0, 0);
+  return neu;
+}
+
+function werkzeug(i, aktion) {
+  if (aktion === "links" && i > 0) [seiten[i - 1], seiten[i]] = [seiten[i], seiten[i - 1]];
+  if (aktion === "rechts" && i < seiten.length - 1) [seiten[i + 1], seiten[i]] = [seiten[i], seiten[i + 1]];
+  if (aktion === "drehen") seiten[i] = { bild: drehen(seiten[i].bild), ocr: {} };
+  if (aktion === "loeschen" && confirm("Seite " + (i + 1) + " löschen?")) seiten.splice(i, 1);
+  allesZeichnen();
 }
 
 // ================= Seitenliste neu zeichnen =================
@@ -324,8 +480,19 @@ function allesZeichnen() {
     const nr = document.createElement("span");
     nr.textContent = "Seite " + (i + 1);
     div.appendChild(nr);
+    const leiste = document.createElement("div");
+    leiste.className = "werkzeuge";
+    [["links", "◀", "Nach vorne"], ["drehen", "↻", "Drehen"], ["loeschen", "🗑", "Löschen"], ["rechts", "▶", "Nach hinten"]].forEach(([aktion, symbol, titel]) => {
+      const b = document.createElement("button");
+      b.textContent = symbol;
+      b.title = titel;
+      b.disabled = (aktion === "links" && i === 0) || (aktion === "rechts" && i === seiten.length - 1);
+      b.onclick = () => werkzeug(i, aktion);
+      leiste.appendChild(b);
+    });
+    div.appendChild(leiste);
     box.appendChild(div);
-    anzeigen(s, c);
+    anzeigen(s.bild, c);
   });
   $("aktionen").style.display = seiten.length ? "block" : "none";
   $("fotoKnopf").firstChild.textContent = seiten.length ? "📷 Weitere Seite " : "📷 Seite scannen ";
@@ -363,56 +530,138 @@ $("modus").addEventListener("click", (e) => {
   allesZeichnen();
 });
 
+// ================= Texterkennung (OCR) =================
+// Tesseract.js liest den Text aus dem Bild: jedes Wort mit seiner Position.
+// Wir legen die Woerter dann UNSICHTBAR genau ueber das Bild im PDF.
+// So sieht das PDF aus wie vorher, aber man kann Text suchen, markieren und kopieren.
+const TESS_OPTIONEN = {};     // leer = Dateien vom jsDelivr-CDN laden (Sprachdaten Deutsch ca. 1,3 MB)
+let ocrWorker = null;
+let ocrSeite = 0, ocrSeitenGesamt = 0;
+
+async function ocrStarten() {
+  if (!ocrWorker) {
+    status("🔍 Lade Texterkennung … (nur beim ersten Mal)");
+    ocrWorker = await Tesseract.createWorker("deu", 1, {
+      ...TESS_OPTIONEN,
+      logger: (m) => {
+        if (m.status === "recognizing text") status(`🔍 Erkenne Text: Seite ${ocrSeite} von ${ocrSeitenGesamt} (${Math.round(m.progress * 100)} %)`);
+      },
+    });
+  }
+  return ocrWorker;
+}
+
+async function woerterErkennen(canvas) {
+  const f = Math.min(1, OCR_PIXEL / Math.max(canvas.width, canvas.height));
+  const klein = document.createElement("canvas");
+  klein.width = Math.round(canvas.width * f);
+  klein.height = Math.round(canvas.height * f);
+  klein.getContext("2d").drawImage(canvas, 0, 0, klein.width, klein.height);
+  const worker = await ocrStarten();
+  const { data } = await worker.recognize(klein, {}, { blocks: true });
+  const woerter = [];
+  for (const block of data.blocks || [])
+    for (const absatz of block.paragraphs)
+      for (const zeile of absatz.lines)
+        for (const wort of zeile.words)
+          if (wort.text.trim() && wort.confidence > 30)
+            woerter.push({ text: wort.text, x0: wort.bbox.x0 / f, y0: wort.bbox.y0 / f, x1: wort.bbox.x1 / f, y1: wort.bbox.y1 / f });
+  return woerter;
+}
+
 // ================= PDF bauen =================
-function pdfErstellen() {
+async function pdfErstellen() {
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   const A4_B = 210, A4_H = 297, RAND = 5;
-  document.querySelectorAll("#seiten canvas").forEach((c, i) => {
+  const mitText = $("ocrHaken").checked;
+  const leinwaende = [...document.querySelectorAll("#seiten canvas")];
+  ocrSeitenGesamt = leinwaende.length;
+  for (let i = 0; i < leinwaende.length; i++) {
+    const c = leinwaende[i];
     if (i > 0) pdf.addPage();
     // Seite so gross wie moeglich auf A4, Seitenverhaeltnis bleibt erhalten
     const f = Math.min((A4_B - 2 * RAND) / c.width, (A4_H - 2 * RAND) / c.height);
-    const b = c.width * f, h = c.height * f;
-    pdf.addImage(c.toDataURL("image/jpeg", 0.9), "JPEG", (A4_B - b) / 2, RAND, b, h);
-  });
-  // Dateiname: Scan_1_2026-12-09.pdf, Scan_2_... (Zaehler merkt sich das Handy)
-  const nr = Number(localStorage.getItem("scanNummer") || 0) + 1;
-  localStorage.setItem("scanNummer", nr);
-  const name = `Scan_${nr}_${new Date().toISOString().slice(0, 10)}.pdf`;
-  return new File([pdf.output("blob")], name, { type: "application/pdf" });
+    const b = c.width * f, h = c.height * f, x = (A4_B - b) / 2, y = RAND;
+    pdf.addImage(c.toDataURL("image/jpeg", 0.85), "JPEG", x, y, b, h);
+
+    if (mitText) {
+      ocrSeite = i + 1;
+      const zwischen = seiten[i].ocr;                       // schon erkannt? Dann nicht nochmal
+      if (!zwischen[modus]) zwischen[modus] = await woerterErkennen(c);
+      for (const w of zwischen[modus]) {
+        const hoeheMm = (w.y1 - w.y0) * f, breiteMm = (w.x1 - w.x0) * f;
+        if (hoeheMm <= 0 || breiteMm <= 0) continue;
+        pdf.setFontSize(hoeheMm * 2.835 / 0.75);           // mm -> Punkt, Wortkasten ~75 % der Schriftgroesse
+        const normal = pdf.getTextWidth(w.text);
+        pdf.text(w.text, x + w.x0 * f, y + w.y1 * f, {
+          renderingMode: "invisible",                       // unsichtbar, aber such- und kopierbar
+          horizontalScale: normal > 0 ? breiteMm / normal : 1,
+          baseline: "bottom",
+        });
+      }
+    }
+  }
+  // Dateiname: eigener Name oder automatisch Scan_1_2026-12-10, Scan_2_...
+  let name = $("dateiname").value.trim().replace(/[\\/:*?"<>|]+/g, "_").replace(/\.pdf$/i, "");
+  if (!name) {
+    const nr = Number(localStorage.getItem("scanNummer") || 0) + 1;
+    localStorage.setItem("scanNummer", nr);
+    name = `Scan_${nr}_${new Date().toISOString().slice(0, 10)}`;
+  }
+  return new File([pdf.output("blob")], name + ".pdf", { type: "application/pdf" });
+}
+
+// Haken fuer Texterkennung merken
+$("ocrHaken").checked = localStorage.getItem("ocr") !== "aus";
+$("ocrHaken").addEventListener("change", () => localStorage.setItem("ocr", $("ocrHaken").checked ? "an" : "aus"));
+
+async function mitPdf(aktion) {
+  ["mailKnopf", "pdfKnopf"].forEach((id) => $(id).classList.add("aus"));
+  try {
+    status("📄 Erstelle PDF …");
+    const datei = await pdfErstellen();
+    await aktion(datei);
+  } catch (fehler) {
+    status("❌ Fehler: " + fehler.message);
+  } finally {
+    ["mailKnopf", "pdfKnopf"].forEach((id) => $(id).classList.remove("aus"));
+  }
 }
 
 // ================= Per Mail senden / Teilen =================
 // Oeffnet das Teilen-Menue des Handys. Dort "Mail" waehlen: Die Mail-App
 // oeffnet sich mit dem PDF im Anhang, du tippst nur noch die Adresse ein.
-$("mailKnopf").addEventListener("click", async () => {
-  const datei = pdfErstellen();
+$("mailKnopf").addEventListener("click", () => mitPdf(async (datei) => {
   if (navigator.canShare && navigator.canShare({ files: [datei] })) {
     try { await navigator.share({ files: [datei], title: datei.name }); status("📧 " + datei.name + " geteilt"); }
     catch (_) { status("Teilen abgebrochen"); }
   } else {
     status("Dieser Browser kann nicht teilen. Bitte „PDF herunterladen“ nutzen.");
   }
-});
+}));
 
 // ================= PDF herunterladen =================
-$("pdfKnopf").addEventListener("click", () => {
-  const datei = pdfErstellen();
+$("pdfKnopf").addEventListener("click", () => mitPdf(async (datei) => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(datei);
   a.download = datei.name;
   a.click();
   status("📄 " + datei.name + " erstellt");
-});
+}));
 
 $("neuKnopf").addEventListener("click", () => {
+  if (!confirm("Alle Seiten verwerfen?")) return;
   seiten.length = 0;
+  $("dateiname").value = "";
   allesZeichnen();
   status("");
 });
 </script>
 <!-- PDF-Bibliothek -->
 <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
+<!-- Texterkennung -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>
 <!-- OpenCV fuer den Browser (ca. 13 MB, wird nach dem ersten Mal zwischengespeichert) -->
 <script async src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@5.0.0-release.1/dist/opencv.js" onload="opencvGeladen()"></script>
 </body>
