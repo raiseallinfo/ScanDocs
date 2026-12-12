@@ -2,7 +2,7 @@
 
 **Dokumente scannen mit dem Handy, direkt im Browser.** Keine App aus dem App Store, kein Konto, keine Werbung.
 
-👉 **Ausprobieren:** https://raiseallinfo.github.io/ScanDocs/
+👉 **Ausprobieren:** https://cp-projects-lab.github.io/ScanDocs/
 
 <p>
   <img src="screenshot-1.png" width="220" alt="Startseite">
